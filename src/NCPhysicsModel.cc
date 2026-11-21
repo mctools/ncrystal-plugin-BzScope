@@ -9,9 +9,22 @@
 #include "NCrystal/internal/sabscatter/NCSABScatter.hh"
 #include "NCrystal/internal/sab/NCSABFactory.hh"
 #include "NCrystal/internal/sab/NCSABExtender.hh"
+#if NCRYSTAL_VERSION >= 4004007
+#include "NCrystal/internal/sab/NCSABCfg.hh"
+#include "NCrystal/internal/sab/NCSABProcessor.hh"
+#include "NCrystal/internal/sab/NCSABExtended.hh"
+#else
 #include "NCrystal/internal/sab/NCSABIntegrator.hh"
+#endif
 #include "NCrystal/internal/sab/NCSABUtils.hh"
 #include "NCrystal/internal/utils/NCMsg.hh"
+
+#if NCRYSTAL_VERSION >= 4004007
+//ScatKnlData moved to the NC::SAB namespace in NCrystal 4.4.7:
+using ScatKnlData = NC::SAB::ScatKnlData;
+#else
+using ScatKnlData = NC::ScatKnlData;
+#endif
 
 
 bool NCP::PhysicsModel::isApplicable( const NC::Info& info )
@@ -24,20 +37,22 @@ bool NCP::PhysicsModel::isApplicable( const NC::Info& info )
 
 }
 
-NCP::PhysicsModel NCP::PhysicsModel::createFromInfo( const NC::Info& info )
+NCP::PhysicsModel NCP::PhysicsModel::createFromInfo( const NC::Info& info, int knllux )
 {
-  return PhysicsModel(info);
+  return PhysicsModel(info,knllux);
 }
 
-NCP::PhysicsModel::PhysicsModel(const NC::Info& info)
+NCP::PhysicsModel::PhysicsModel(const NC::Info& info, int knllux)
   : m_proc(nullptr)
 {
   if ( info.countCustomSections( pluginNameUpperCase() ) != 1 )
     NCRYSTAL_THROW2(BadInput,"Multiple @CUSTOM_"<<pluginNameUpperCase()<<" sections are not allowed");
   auto raw = info.getCustomSection( pluginNameUpperCase() );
 
-  NC::ScatKnlData phononSab;
+  ScatKnlData phononSab;
+#if NCRYSTAL_VERSION < 4004007
   phononSab.betaGridOptimised = true;
+#endif
 
 
   phononSab.temperature = NC::Temperature{-1};
@@ -69,11 +84,11 @@ NCP::PhysicsModel::PhysicsModel(const NC::Info& info)
         }
         else if(word=="sab_scaled") {
           curField = &phononSab.sab;
-          phononSab.knltype = NC::ScatKnlData::KnlType::SCALED_SYM_SAB;
+          phononSab.knltype = ScatKnlData::KnlType::SCALED_SYM_SAB;
         }
         else if(word=="sab") {
           curField = &phononSab.sab;
-          phononSab.knltype = NC::ScatKnlData::KnlType::SAB;
+          phononSab.knltype = ScatKnlData::KnlType::SAB;
         }
         else if(word=="temperature")
         {
@@ -119,12 +134,24 @@ NCP::PhysicsModel::PhysicsModel(const NC::Info& info)
   if(phononSab.alphaGrid.size()*phononSab.betaGrid.size()!=phononSab.sab.size())
     NCRYSTAL_THROW(BadInput, "data size error");
 
+#if NCRYSTAL_VERSION >= 4004007
+  //Next-gen kernel processing, without any extension beyond the kernel grid:
+  NC::SABData sglphdata = NC::SAB::transformKernelToStdFormat(std::move(phononSab));
+  auto sglphsab = NC::makeSO<const NC::SABData>(std::move(sglphdata));
+  auto sglphproc = NC::makeSO<const NC::SAB::SABProcessor>( NC::SABCfg::createConfig(knllux),
+                                                            sglphsab, nullptr );
+  auto sglphext = NC::makeSO<const NC::SAB::SABExtended>( std::move(sglphproc),
+                                                          NC::makeSO<const NC::SAB::SABNullExtender>() );
+  auto sglphscatter = NC::makeSO<NC::SABScatter>( std::move(sglphext), sglphsab->boundXS() );
+#else
+  (void)knllux;
   NC::SABData sglphdata = NC::SABUtils::transformKernelToStdFormat(std::move(phononSab));
 
   auto sglphsab = NC::makeSO<NC::SABData>(std::move(sglphdata));
   auto sglphintegrator = NC::makeSO<NC::SAB::SABIntegrator>(std::move(sglphsab), nullptr, std::move(NC::makeSO<NC::SAB::SABNullExtender>()));
   auto sglphhelper = NC::makeSO<const NC::SAB::SABScatterHelper>(std::move(sglphintegrator->createScatterHelper()));
   auto sglphscatter = NC::makeSO<NC::SABScatter>(sglphhelper);
+#endif
   NC::ProcImpl::ProcComposition::ComponentList components;
   components.push_back({1., sglphscatter});
 

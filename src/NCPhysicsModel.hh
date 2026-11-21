@@ -23,11 +23,12 @@ namespace NCPluginNamespace {
     //case of syntax errors in the @CUSTOM_ section data):
 
     static bool isApplicable( const NC::Info& );
-    static PhysicsModel createFromInfo( const NC::Info& );//will raise BadInput
+    //knllux is only used with NCrystal >= 4.4.7:
+    static PhysicsModel createFromInfo( const NC::Info&, int knllux = 3 );//will raise BadInput
                                                           //in case of syntax
                                                           //errors
 
-    PhysicsModel( const NC::Info& );
+    PhysicsModel( const NC::Info&, int knllux = 3 );
 
     //Provide cross sections for a given neutron:
     double calcCrossSection( double neutron_ekin ) const;

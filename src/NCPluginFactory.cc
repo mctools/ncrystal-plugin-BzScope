@@ -76,7 +76,12 @@ NCP::PluginFactory::query( const NC::FactImpl::ScatterRequest& cfg ) const
 NC::ProcImpl::ProcPtr
 NCP::PluginFactory::produce( const NC::FactImpl::ScatterRequest& cfg ) const
 {
-  auto sc_ourmodel = NC::makeSO<PluginScatter>( PhysicsModel::createFromInfo( cfg.info() ) );
+#if NCRYSTAL_VERSION >= 4004007
+  const int knllux = cfg.get_knllux();
+#else
+  const int knllux = 3;//unused
+#endif
+  auto sc_ourmodel = NC::makeSO<PluginScatter>( PhysicsModel::createFromInfo( cfg.info(), knllux ) );
   auto sc_std = globalCreateScatter( cfg );
   //Combine and return:
   return combineProcs( sc_std, sc_ourmodel );
